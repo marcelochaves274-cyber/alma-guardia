@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
-import { addDoc, collection, Timestamp } from 'firebase/firestore';
+import { addDoc, collection, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { useFirestore, useUser } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { getRpaQueue, removeRpaFromQueue } from '@/lib/rpo-offline';
@@ -33,9 +33,15 @@ export function RpaOfflineSync() {
     if (pending.length === 0) return;
 
     isSyncingRef.current = true;
+    const rpaCount = pending.filter(item => (item.kind || 'rpa') === 'rpa').length;
+    const noticeCount = pending.length - rpaCount;
+    const pendingSummary = [
+      rpaCount > 0 && `${rpaCount} RPA(s)`,
+      noticeCount > 0 && `${noticeCount} aviso(s)`,
+    ].filter(Boolean).join(' e ');
     toast({
-      title: 'Sincronizando RPA',
-      description: `${pending.length} relatório(s) aguardando envio.`,
+      title: 'Sincronizando registros offline',
+      description: `${pendingSummary} aguardando envio.`,
     });
 
     let sentCount = 0;
@@ -44,12 +50,15 @@ export function RpaOfflineSync() {
       for (const item of pending) {
         if (!navigator.onLine) break;
 
-        const noticeData = {
+        const noticeData: Record<string, unknown> = {
           ...item.noticeData,
           noticeDate: typeof item.noticeData.noticeDate === 'string'
             ? Timestamp.fromDate(new Date(item.noticeData.noticeDate as string))
             : Timestamp.now(),
         };
+        if (item.kind === 'notice') {
+          noticeData.createdAt = serverTimestamp();
+        }
 
         await addDoc(collection(firestore, 'sgs_genius', user.uid, 'notices'), noticeData);
         removeRpaFromQueue(item.id);
@@ -60,16 +69,16 @@ export function RpaOfflineSync() {
       const remaining = getRpaQueue().filter(queueItem => queueItem.userId === user.uid).length;
       if (sentCount > 0 && remaining === 0) {
         toast({
-          title: 'RPA sincronizado',
-          description: `${sentCount} relatório(s) enviado(s) para a Central de Avisos.`,
+          title: 'Registros sincronizados',
+          description: `${sentCount} registro(s) enviado(s) para a Central de Avisos.`,
         });
       }
     } catch (error) {
       console.error('[RPA-OFFLINE] Erro ao sincronizar fila:', error);
       toast({
         variant: 'destructive',
-        title: 'RPA aguardando conexão',
-        description: 'Não foi possível enviar os relatórios agora. A nova tentativa será automática.',
+        title: 'Registros aguardando conexão',
+        description: 'Não foi possível enviar os registros agora. A nova tentativa será automática.',
       });
     } finally {
       isSyncingRef.current = false;

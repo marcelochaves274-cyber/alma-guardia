@@ -3,9 +3,30 @@ export interface RpoOfflineQueueItem {
   userId: string;
   noticeData: Record<string, unknown>;
   createdAt: string;
+  kind?: 'rpa' | 'notice';
 }
 
 const QUEUE_KEY = 'sgs-rpa-pending-notices';
+
+function addToQueue(
+  userId: string,
+  noticeData: Record<string, unknown>,
+  kind: RpoOfflineQueueItem['kind']
+) {
+  const queue = getRpaQueue();
+  const item: RpoOfflineQueueItem = {
+    id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    userId,
+    noticeData,
+    createdAt: new Date().toISOString(),
+    kind,
+  };
+
+  window.localStorage.setItem(QUEUE_KEY, JSON.stringify([...queue, item]));
+  return item;
+}
 
 export function getRpaQueue(): RpoOfflineQueueItem[] {
   if (typeof window === 'undefined') return [];
@@ -20,18 +41,11 @@ export function getRpaQueue(): RpoOfflineQueueItem[] {
 }
 
 export function addRpaToQueue(userId: string, noticeData: Record<string, unknown>) {
-  const queue = getRpaQueue();
-  const item: RpoOfflineQueueItem = {
-    id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    userId,
-    noticeData,
-    createdAt: new Date().toISOString(),
-  };
+  return addToQueue(userId, noticeData, 'rpa');
+}
 
-  window.localStorage.setItem(QUEUE_KEY, JSON.stringify([...queue, item]));
-  return item;
+export function addNoticeToQueue(userId: string, noticeData: Record<string, unknown>) {
+  return addToQueue(userId, noticeData, 'notice');
 }
 
 export function removeRpaFromQueue(itemId: string) {

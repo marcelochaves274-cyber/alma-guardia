@@ -28,7 +28,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { Calendar as CalendarIcon, Loader2, MapPin, X, Upload } from 'lucide-react';
+import { Calendar as CalendarIcon, CloudUpload, Loader2, MapPin, Upload, Wifi, WifiOff, X } from 'lucide-react';
 import { format, setHours, setMinutes } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useFirestore, useUser } from '@/firebase';
@@ -39,6 +39,7 @@ import { Separator } from './ui/separator';
 import { HelpTooltip } from './ui/help-tooltip'; 
 import { MapSelector, type LocationData } from './map-selector';
 import { ErrorModal } from './ErrorModal';
+import { addNoticeToQueue, getRpaQueue } from '@/lib/rpo-offline';
 
 interface RegisterNoticeProps {
   noticeToEdit: any | null;
@@ -88,6 +89,41 @@ const resizeImage = (file: File): Promise<string> => {
   });
 };
 
+const NOTICE_MAP_CACHE = 'alma-guardia-notice-map-v1';
+
+function getNoticeMapCacheKey(userId: string) {
+  return new Request(`${window.location.origin}/__offline-notice-map__/${encodeURIComponent(userId)}`);
+}
+
+async function cacheNoticeMapImage(userId: string, mapUrl: string) {
+  if (!('caches' in window)) return;
+
+  try {
+    const response = await fetch(mapUrl);
+    if (!response.ok || response.type === 'opaque') return;
+
+    const cache = await caches.open(NOTICE_MAP_CACHE);
+    await cache.put(getNoticeMapCacheKey(userId), response);
+  } catch (error) {
+    console.debug('Não foi possível salvar o mapa para uso offline:', error);
+  }
+}
+
+async function getCachedNoticeMapImage(userId: string) {
+  if (!('caches' in window)) return null;
+
+  try {
+    const cache = await caches.open(NOTICE_MAP_CACHE);
+    const response = await cache.match(getNoticeMapCacheKey(userId));
+    if (!response) return null;
+
+    const image = await response.blob();
+    return image.size > 0 ? URL.createObjectURL(image) : null;
+  } catch (error) {
+    console.error('Erro ao carregar o mapa salvo offline:', error);
+    return null;
+  }
+}
 
 export function RegisterNotice({ noticeToEdit, setPage }: RegisterNoticeProps) {
   const isEditing = !!noticeToEdit;
@@ -112,8 +148,12 @@ export function RegisterNotice({ noticeToEdit, setPage }: RegisterNoticeProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isErrorOpen, setIsErrorOpen] = useState(false);
   const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number } | undefined>(undefined);
+  const [isOnline, setIsOnline] = useState(true);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [showOfflineSavedNotice, setShowOfflineSavedNotice] = useState(false);
 
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const offlineNoticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
   const firestore = useFirestore();
   const { user } = useUser();
@@ -158,15 +198,29 @@ export function RegisterNotice({ noticeToEdit, setPage }: RegisterNoticeProps) {
         const docSnap = await getDoc(docRef);
         if (docSnap.exists()) {
           const data = docSnap.data();
-          setLocations((data.locations || []).sort((a: string, b: string) => a.localeCompare(b)));
+          const sortedLocations = (data.locations || []).sort((a: string, b: string) => a.localeCompare(b));
+          setLocations(sortedLocations);
+          window.localStorage.setItem(`sgs-notice-locations-${user?.uid}`, JSON.stringify(sortedLocations));
         }
       } catch (error) {
         console.error(`Error fetching locations:`, error);
-        toast({
-          variant: "destructive",
-          title: "Erro ao carregar dados",
-          description: `Não foi possível buscar os locais.`
-        });
+        try {
+          const cachedLocations = JSON.parse(
+            window.localStorage.getItem(`sgs-notice-locations-${user?.uid}`) || '[]'
+          );
+          if (Array.isArray(cachedLocations)) {
+            setLocations(cachedLocations);
+          } else {
+            throw new Error('Os locais salvos offline estão em formato inválido.');
+          }
+        } catch (cacheError) {
+          console.error('Erro ao carregar locais salvos offline:', cacheError);
+          toast({
+            variant: 'destructive',
+            title: 'Erro ao carregar dados',
+            description: 'Não foi possível buscar os locais nem carregar os locais salvos neste dispositivo.',
+          });
+        }
       } finally {
         setIsLoadingLocations(false);
       }
@@ -184,17 +238,77 @@ export function RegisterNotice({ noticeToEdit, setPage }: RegisterNoticeProps) {
       try {
         const docSnap = await getDoc(docRef);
         if (docSnap.exists()) {
-          setMapUrl(docSnap.data().mapUrl || null);
-          setMapCenter(docSnap.data().defaultCenter || undefined);
+          const mapDetails = {
+            mapUrl: docSnap.data().mapUrl || null,
+            defaultCenter: docSnap.data().defaultCenter || undefined,
+          };
+          setMapUrl(mapDetails.mapUrl);
+          setMapCenter(mapDetails.defaultCenter);
+          window.localStorage.setItem(`sgs-notice-map-${user?.uid}`, JSON.stringify(mapDetails));
+          if (mapDetails.mapUrl && user) {
+            if (navigator.onLine) {
+              void cacheNoticeMapImage(user.uid, mapDetails.mapUrl);
+            } else {
+              const cachedImageUrl = await getCachedNoticeMapImage(user.uid);
+              if (cachedImageUrl) setMapUrl(cachedImageUrl);
+            }
+          }
         }
       } catch (error) {
         console.error("Error fetching map:", error);
+        try {
+          const cachedMap = JSON.parse(
+            window.localStorage.getItem(`sgs-notice-map-${user?.uid}`) || 'null'
+          );
+          if (cachedMap) {
+            setMapUrl(cachedMap.mapUrl || null);
+            setMapCenter(cachedMap.defaultCenter || undefined);
+            if (cachedMap.mapUrl && user) {
+              const cachedImageUrl = await getCachedNoticeMapImage(user.uid);
+              if (cachedImageUrl) setMapUrl(cachedImageUrl);
+            }
+          }
+        } catch (cacheError) {
+          console.error('Erro ao carregar o mapa salvo offline:', cacheError);
+        }
       } finally {
         setIsLoadingMap(false);
       }
     };
     fetchMap();
   }, [getSettingsDocRef]);
+
+  useEffect(() => {
+    if (!mapUrl?.startsWith('blob:')) return;
+    return () => URL.revokeObjectURL(mapUrl);
+  }, [mapUrl]);
+
+  useEffect(() => {
+    const updateConnection = () => setIsOnline(navigator.onLine);
+    const updatePendingCount = () => {
+      setPendingCount(getRpaQueue().filter(item =>
+        item.userId === user?.uid && item.kind === 'notice'
+      ).length);
+    };
+
+    updateConnection();
+    updatePendingCount();
+    window.addEventListener('online', updateConnection);
+    window.addEventListener('offline', updateConnection);
+    window.addEventListener('rpa-queue-changed', updatePendingCount);
+
+    return () => {
+      window.removeEventListener('online', updateConnection);
+      window.removeEventListener('offline', updateConnection);
+      window.removeEventListener('rpa-queue-changed', updatePendingCount);
+    };
+  }, [user]);
+
+  useEffect(() => () => {
+    if (offlineNoticeTimeoutRef.current) {
+      clearTimeout(offlineNoticeTimeoutRef.current);
+    }
+  }, []);
 
   const handleImageChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -249,6 +363,17 @@ export function RegisterNotice({ noticeToEdit, setPage }: RegisterNoticeProps) {
       return;
     }
 
+    const onlineNow = navigator.onLine;
+    setIsOnline(onlineNow);
+    if (!onlineNow && isEditing) {
+      toast({
+        variant: 'destructive',
+        title: 'Edição indisponível offline',
+        description: 'Conecte-se à internet para editar um aviso já registrado.',
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     
     try {
@@ -258,7 +383,7 @@ export function RegisterNotice({ noticeToEdit, setPage }: RegisterNoticeProps) {
       const noticeData = {
           userId: user.uid,
           collaboratorName,
-          noticeDate: Timestamp.fromDate(combinedDate),
+          noticeDate: combinedDate.toISOString(),
           weather,
           description,
           location: locationName,
@@ -268,12 +393,37 @@ export function RegisterNotice({ noticeToEdit, setPage }: RegisterNoticeProps) {
 
       if (isEditing && noticeToEdit) {
         const docRef = doc(firestore, 'sgs_genius', user.uid, 'notices', noticeToEdit.id);
-        await updateDoc(docRef, { ...noticeData, status: noticeToEdit.status, updatedAt: serverTimestamp() });
+        await updateDoc(docRef, {
+          ...noticeData,
+          noticeDate: Timestamp.fromDate(combinedDate),
+          status: noticeToEdit.status,
+          updatedAt: serverTimestamp(),
+        });
         toast({ title: 'Sucesso!', description: 'Aviso atualizado com sucesso.' });
         setPage('pending-notices');
+      } else if (!onlineNow) {
+        addNoticeToQueue(user.uid, {
+          ...noticeData,
+          status: 'pendente',
+        });
+        window.dispatchEvent(new CustomEvent('rpa-queue-changed'));
+        resetForm();
+        setShowOfflineSavedNotice(true);
+        if (offlineNoticeTimeoutRef.current) {
+          clearTimeout(offlineNoticeTimeoutRef.current);
+        }
+        offlineNoticeTimeoutRef.current = setTimeout(() => {
+          setShowOfflineSavedNotice(false);
+          offlineNoticeTimeoutRef.current = null;
+        }, 5000);
       } else {
         const noticesCollectionRef = collection(firestore, 'sgs_genius', user.uid, 'notices');
-        await addDoc(noticesCollectionRef, { ...noticeData, status: 'pendente', createdAt: serverTimestamp() });
+        await addDoc(noticesCollectionRef, {
+          ...noticeData,
+          noticeDate: Timestamp.fromDate(combinedDate),
+          status: 'pendente',
+          createdAt: serverTimestamp(),
+        });
         toast({ title: 'Sucesso!', description: 'Aviso registrado com sucesso.' });
         resetForm();
       }
@@ -294,6 +444,27 @@ export function RegisterNotice({ noticeToEdit, setPage }: RegisterNoticeProps) {
           <CardDescription>
             Reporte algo que você observou em campo. O administrador será notificado.
           </CardDescription>
+          <div className="flex flex-wrap items-center gap-3 pt-2 text-sm">
+            <span className={`inline-flex items-center gap-1.5 font-medium ${isOnline ? 'text-green-700' : 'text-amber-700'}`}>
+              {isOnline ? <Wifi className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}
+              {isOnline ? 'Conectado' : 'Offline'}
+            </span>
+            {pendingCount > 0 && (
+              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                <CloudUpload className="h-4 w-4" />
+                {pendingCount} aviso(s) aguardando envio
+              </span>
+            )}
+          </div>
+          {showOfflineSavedNotice && (
+            <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-center">
+              <CloudUpload className="mx-auto mb-2 h-6 w-6 text-primary" />
+              <p className="font-semibold">Aviso salvo neste dispositivo</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Quando houver internet, abra o app para concluir o envio à Central de Avisos.
+              </p>
+            </div>
+          )}
         </CardHeader>
         <CardContent className="space-y-8">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

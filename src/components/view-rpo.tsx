@@ -124,11 +124,15 @@ export function ViewRpo({ prefillData, setPage }: ViewRpoProps) {
 
   useEffect(() => {
     setIsOnline(navigator.onLine);
-    setPendingCount(getRpaQueue().filter(item => !user || item.userId === user.uid).length);
+    setPendingCount(getRpaQueue().filter(item =>
+      (!user || item.userId === user.uid) && (item.kind || 'rpa') === 'rpa'
+    ).length);
 
     const updateConnection = () => setIsOnline(navigator.onLine);
     const updatePendingCount = () => {
-      setPendingCount(getRpaQueue().filter(item => !user || item.userId === user.uid).length);
+      setPendingCount(getRpaQueue().filter(item =>
+        (!user || item.userId === user.uid) && (item.kind || 'rpa') === 'rpa'
+      ).length);
     };
     window.addEventListener('online', updateConnection);
     window.addEventListener('offline', updateConnection);
