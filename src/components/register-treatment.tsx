@@ -84,7 +84,7 @@ export function RegisterTreatment({ treatmentToEdit, setPage, prefillData }: Reg
   const [treatmentType, setTreatmentType] = useState(treatmentToEdit?.treatmentType || prefillData?.treatmentType || '');
   const [description, setDescription] = useState(treatmentToEdit?.description || prefillData?.description || '');
   const [proposedTreatment, setProposedTreatment] = useState(treatmentToEdit?.proposedTreatment || '');
-  const [actionTaken, setActionTaken] = useState(treatmentToEdit?.actionTaken || '');
+  const [actionTaken, setActionTaken] = useState(treatmentToEdit?.actionTaken || prefillData?.actionTaken || '');
   const [location, setLocation] = useState<LocationData | null>(null);
   const [probability, setProbability] = useState(treatmentToEdit?.probability || '');
   const [consequence, setConsequence] = useState(treatmentToEdit?.consequence || '');
@@ -118,6 +118,7 @@ export function RegisterTreatment({ treatmentToEdit, setPage, prefillData }: Reg
       setDescription(prefillData.description || '');
       setTreatmentLocation(prefillData.location || '');
       setTreatmentType(prefillData.treatmentType || '');
+      setActionTaken(prefillData.actionTaken || '');
       // Set map location from prefill
       if (prefillData.mapLocation) {
         setLocation(prefillData.mapLocation);

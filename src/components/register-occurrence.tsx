@@ -325,6 +325,7 @@ export function RegisterOccurrence({ occurrenceToEdit, setPage, prefillData }: R
               treatmentType: occurrenceType,
               mapLocation: location,
               mapMarker: location?.ludico,
+              actionTaken: `Registro referente ao lançamento Registro de Ocorrência do dia ${format(occurrenceDate, 'dd/MM/yyyy')}`,
             }
           });
         } else {

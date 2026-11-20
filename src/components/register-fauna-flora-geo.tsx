@@ -247,6 +247,7 @@ export function RegisterFaunaFloraGeo({ recordToEdit, setPage, prefillData }: Re
               treatmentType: speciesType,
               mapLocation,
               mapMarker: mapLocation?.ludico,
+              actionTaken: `Registro referente ao lançamento Registrar Fauna, Flora ou Geo do dia ${format(date, 'dd/MM/yyyy')}`,
             }
           });
         } else {
