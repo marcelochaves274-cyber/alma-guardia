@@ -34,6 +34,14 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { ScrollArea } from './ui/scroll-area';
 import { Label } from './ui/label';
+import { Input } from './ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from './ui/select';
 import { cn } from '@/lib/utils';
 import { SheetFilter } from './sheet-filter';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -47,6 +55,8 @@ interface Occurrence {
   occurrenceType: string;
   occurrenceLocation: string;
   involvedPersonName: string;
+  hasVictim?: boolean;
+  ambulanceUsed?: boolean | null;
   analysis: 'alta' | 'media' | 'baixa';
   description: string;
   ageGroup: string;
@@ -161,9 +171,14 @@ export function MapReport() {
   const [filterYear, setFilterYear] = useState<string[]>([]);
   const [filterMonths, setFilterMonths] = useState<string[]>([]);
   const [filterType, setFilterType] = useState<string[]>([]);
+  const [filterLocation, setFilterLocation] = useState<string[]>([]);
+  const [filterName, setFilterName] = useState<string>('');
+  const [filterVictim, setFilterVictim] = useState<string>('all');
+  const [filterAmbulance, setFilterAmbulance] = useState<string>('all');
+  const [filterAnalysis, setFilterAnalysis] = useState<string[]>([]);
+  const [filterAgeGroup, setFilterAgeGroup] = useState<string[]>([]);
   
   // Lógica de restrição automática para Perfis Personalizados (Admin mantém acesso total)
-  const [filterLocation, setFilterLocation] = useState<string[]>([]);
 
   const [mapView, setMapView] = useState<'ludico' | 'geo'>('ludico');
 
@@ -318,7 +333,7 @@ export function MapReport() {
   }, [user, firestore, toast, profile]);
 
   const filteredOccurrences = useMemo(() => {
-    if (profile && profile !== 'admin' && ![filterYear, filterMonths, filterType, filterLocation].some(filter => filter.length > 0)) return [];
+    if (profile && profile !== 'admin' && ![filterYear, filterMonths, filterType, filterLocation, filterAnalysis, filterAgeGroup].some(filter => filter.length > 0) && !filterName && filterVictim === 'all' && filterAmbulance === 'all') return [];
     if (!isClient) return [];
     return occurrences.filter(occ => {
       const occDate = occ.occurrenceDate;
@@ -328,12 +343,18 @@ export function MapReport() {
       const monthMatch = filterMonths.length === 0 || filterMonths.includes(occDate.getMonth().toString());
       const typeMatch = filterType.length === 0 || filterType.includes(occ.occurrenceType);
       const locationMatch = filterLocation.length === 0 || filterLocation.includes(occ.occurrenceLocation);
+      const analysisMatch = filterAnalysis.length === 0 || filterAnalysis.includes(occ.analysis);
+      const nameMatch = !filterName || occ.involvedPersonName?.toLowerCase().includes(filterName.toLowerCase());
+      const ageGroupMatch = filterAgeGroup.length === 0 || filterAgeGroup.includes(occ.ageGroup);
+      const victimMatch = filterVictim === 'all' || (filterVictim === 'without' ? occ.hasVictim === false : occ.hasVictim !== false);
+      const ambulanceMatch = filterAmbulance === 'all'
+        || (filterAmbulance === 'with' ? occ.ambulanceUsed === true : occ.ambulanceUsed === false);
 
       const hasMarker = mapView === 'ludico' ? !!occ.location?.ludico : !!occ.location?.geo;
 
-      return yearMatch && monthMatch && typeMatch && locationMatch && hasMarker;
+      return yearMatch && monthMatch && typeMatch && locationMatch && analysisMatch && nameMatch && ageGroupMatch && victimMatch && ambulanceMatch && hasMarker;
     });
-  }, [occurrences, filterYear, filterMonths, filterType, filterLocation, isClient, mapView, profile]);
+  }, [occurrences, filterYear, filterMonths, filterType, filterLocation, filterName, filterVictim, filterAmbulance, filterAnalysis, filterAgeGroup, isClient, mapView, profile]);
 
   const clusters = useMemo(() => {
     if (mapView !== 'ludico') return [];
@@ -411,6 +432,11 @@ export function MapReport() {
     setFilterYear([]);
     setFilterMonths([]);
     setFilterType([]);
+    setFilterName('');
+    setFilterVictim('all');
+    setFilterAmbulance('all');
+    setFilterAnalysis([]);
+    setFilterAgeGroup([]);
     // Mantém o filtro de local travado se for perfil personalizado, limpa se for admin
     if (!profile || profile === 'admin') {
       setFilterLocation([]);
@@ -854,6 +880,67 @@ export function MapReport() {
                     subMenuId="map-report"
                 />
             </div>
+            <div className="space-y-2">
+                <Label>Filtrar por Análise</Label>
+                <SheetFilter
+                    title='Filtrar Análises'
+                    options={Object.entries(analysisMapping).map(([key, {label}]) => ({ value: key, label }))}
+                    selected={filterAnalysis}
+                    onChange={setFilterAnalysis}
+                    buttonText='Filtrar por Análise'
+                    filterKey='analysis'
+                    menuId="acidentes"
+                    subMenuId="map-report"
+                />
+            </div>
+            <div className="space-y-2">
+                <Label>Filtrar Faixa Etária</Label>
+                <SheetFilter
+                    title='Filtrar Faixa Etária'
+                    options={ageGroupOptions}
+                    selected={filterAgeGroup}
+                    onChange={setFilterAgeGroup}
+                    buttonText='Filtrar Faixa Etária'
+                    filterKey='ageGroups'
+                    menuId="acidentes"
+                    subMenuId="map-report"
+                />
+            </div>
+            <div className="space-y-2">
+                <Label>Filtrar por Vítima</Label>
+                <Select value={filterVictim} onValueChange={setFilterVictim}>
+                    <SelectTrigger>
+                        <SelectValue placeholder="Todas" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="all">Todas</SelectItem>
+                        <SelectItem value="with">Com pessoa envolvida</SelectItem>
+                        <SelectItem value="without">Sem vítima</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+            <div className="space-y-2">
+                <Label>Filtrar por Ambulância</Label>
+                <Select value={filterAmbulance} onValueChange={setFilterAmbulance}>
+                    <SelectTrigger>
+                        <SelectValue placeholder="Todas" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="all">Todas</SelectItem>
+                        <SelectItem value="with">Com ambulância</SelectItem>
+                        <SelectItem value="without">Sem ambulância</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+            <div className="space-y-2">
+                <Label>Filtrar por Nome</Label>
+                <Input
+                    placeholder="Nome do envolvido"
+                    value={filterName}
+                    onChange={(e) => setFilterName(e.target.value)}
+                    disabled={filterVictim === 'without'}
+                />
+            </div>
             
             <Button onClick={clearFilters} variant="outline" className="w-full">
               Limpar Filtros
@@ -1060,6 +1147,13 @@ export function MapReport() {
 
                   <div className="space-y-2">
                     <h4 className="font-semibold text-foreground">Dados do Envolvido</h4>
+                    {detailedOccurrence.hasVictim === false ? (
+                      <div className="rounded-md border p-4">
+                        <p className="text-sm text-muted-foreground">
+                          Esta ocorrência foi registrada como <span className="font-semibold text-foreground">sem vítima</span> — não há dados de pessoa envolvida.
+                        </p>
+                      </div>
+                    ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-md border p-4">
                         <div>
                           <Label className="text-muted-foreground">Nome Completo</Label>
@@ -1085,7 +1179,18 @@ export function MapReport() {
                           <Label className="text-muted-foreground">Cidade/Estado</Label>
                           <p>{detailedOccurrence.city || 'Não informado'} / {detailedOccurrence.state || 'N/A'}</p>
                         </div>
+                        <div>
+                          <Label className="text-muted-foreground">Ambulância</Label>
+                          <p>
+                            {detailedOccurrence.ambulanceUsed === true
+                              ? 'Com ambulância'
+                              : detailedOccurrence.ambulanceUsed === false
+                                ? 'Sem ambulância'
+                                : 'Não informado'}
+                          </p>
+                        </div>
                     </div>
+                    )}
                   </div>
 
                 </div>

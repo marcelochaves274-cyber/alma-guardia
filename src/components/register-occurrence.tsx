@@ -61,7 +61,10 @@ export function RegisterOccurrence({ occurrenceToEdit, setPage, prefillData }: R
   const [analysis, setAnalysis] = useState(occurrenceToEdit?.analysis || '');
   const [description, setDescription] = useState(occurrenceToEdit?.description || prefillData?.description || '');
   const [involvedPersonName, setInvolvedPersonName] = useState(occurrenceToEdit?.involvedPersonName || prefillData?.collaboratorName || '');
-  const [hasVictim, setHasVictim] = useState<boolean>(occurrenceToEdit?.hasVictim !== undefined ? occurrenceToEdit.hasVictim : true);
+  const [hasVictim, setHasVictim] = useState<boolean>(occurrenceToEdit?.hasVictim !== undefined ? occurrenceToEdit.hasVictim : false);
+  const [ambulanceUsed, setAmbulanceUsed] = useState<boolean | null>(
+    occurrenceToEdit?.ambulanceUsed !== undefined ? occurrenceToEdit.ambulanceUsed : null
+  );
   const [birthDate, setBirthDate] = useState(occurrenceToEdit?.birthDate || '');
   const [cpf, setCpf] = useState(occurrenceToEdit?.cpf || '');
   const [city, setCity] = useState(occurrenceToEdit?.city || '');
@@ -100,7 +103,10 @@ export function RegisterOccurrence({ occurrenceToEdit, setPage, prefillData }: R
       setDescription(prefillData.description || '');
       
       // Prioriza o nome do envolvido (de um RPO) ou usa o nome do colaborador (de um Aviso)
-      setInvolvedPersonName(prefillData.involvedPersonName || prefillData.collaboratorName || '');
+      const prefillName = prefillData.involvedPersonName || prefillData.collaboratorName || '';
+      setInvolvedPersonName(prefillName);
+      setHasVictim(prefillName ? true : false);
+      setAmbulanceUsed(prefillData.ambulanceUsed ?? null);
       
       // Prioriza o local da ocorrência (de um RPO) ou usa o local (de um Aviso)
       setOccurrenceLocation(prefillData.location || prefillData.occurrenceLocation || '');
@@ -127,6 +133,7 @@ export function RegisterOccurrence({ occurrenceToEdit, setPage, prefillData }: R
       setDescription(occurrenceToEdit.description || '');
       setInvolvedPersonName(occurrenceToEdit.involvedPersonName || '');
       setHasVictim(occurrenceToEdit.hasVictim !== false);
+      setAmbulanceUsed(occurrenceToEdit.ambulanceUsed ?? null);
       setBirthDate(occurrenceToEdit.birthDate || '');
       setCpf(occurrenceToEdit.cpf || '');
       setCity(occurrenceToEdit.city || '');
@@ -246,7 +253,8 @@ export function RegisterOccurrence({ occurrenceToEdit, setPage, prefillData }: R
     setAnalysis('');
     setDescription('');
     setInvolvedPersonName('');
-    setHasVictim(true);
+    setHasVictim(false);
+    setAmbulanceUsed(null);
     setBirthDate('');
     setCpf('');
     setCity('');
@@ -265,7 +273,7 @@ export function RegisterOccurrence({ occurrenceToEdit, setPage, prefillData }: R
     }
 
     // Forçar Verificação Prévia: Adiciona a validação do mapa
-    if (!description || !occurrenceDate || !analysis || !occurrenceLocation || !occurrenceType || !ageGroup || (hasVictim && !involvedPersonName) || (!location?.ludico && !location?.geo)) {
+    if (!description || !occurrenceDate || !analysis || !occurrenceLocation || !occurrenceType || !ageGroup || (hasVictim && (!involvedPersonName || ambulanceUsed === null)) || (!location?.ludico && !location?.geo)) {
       setIsErrorOpen(true);
       setIsSubmitting(false);
       return;
@@ -280,6 +288,7 @@ export function RegisterOccurrence({ occurrenceToEdit, setPage, prefillData }: R
         ageGroup,
         description,
         hasVictim,
+        ambulanceUsed: hasVictim ? ambulanceUsed : null,
         involvedPersonName: hasVictim ? involvedPersonName : '',
         birthDate: hasVictim ? birthDate : '',
         cpf: hasVictim ? cpf : '',
@@ -474,7 +483,16 @@ export function RegisterOccurrence({ occurrenceToEdit, setPage, prefillData }: R
           <Separator />
           <div className="space-y-3">
               <Label>A ocorrência envolveu alguma pessoa?</Label>
-              <RadioGroup name="hasVictim" className="flex flex-wrap items-center gap-4 pt-2" onValueChange={(value) => setHasVictim(value === 'true')} value={String(hasVictim)}>
+              <RadioGroup
+                name="hasVictim"
+                className="flex flex-wrap items-center gap-4 pt-2"
+                onValueChange={(value) => {
+                  const involved = value === 'true';
+                  setHasVictim(involved);
+                  if (!involved) setAmbulanceUsed(null);
+                }}
+                value={String(hasVictim)}
+              >
                   <div className="flex items-center space-x-2">
                       <RadioGroupItem value="true" id="has-victim-yes" />
                       <Label htmlFor="has-victim-yes">Sim, há pessoa envolvida</Label>
@@ -491,6 +509,26 @@ export function RegisterOccurrence({ occurrenceToEdit, setPage, prefillData }: R
           <Separator />
           <div className="text-center">
               <h3 className="text-lg font-semibold text-foreground">Informação da Pessoa Envolvida</h3>
+          </div>
+
+          <div className="space-y-3">
+              <Label>Foi utilizado atendimento com ambulância?</Label>
+              <RadioGroup
+                name="ambulanceUsed"
+                required
+                className="flex flex-wrap items-center gap-4 pt-2"
+                onValueChange={(value) => setAmbulanceUsed(value === 'true')}
+                value={ambulanceUsed === null ? '' : String(ambulanceUsed)}
+              >
+                  <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="true" id="ambulance-used-yes" />
+                      <Label htmlFor="ambulance-used-yes">Sim, com ambulância</Label>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="false" id="ambulance-used-no" />
+                      <Label htmlFor="ambulance-used-no">Não, sem ambulância</Label>
+                  </div>
+              </RadioGroup>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

@@ -69,6 +69,7 @@ interface Occurrence {
   occurrenceLocation: string;
   involvedPersonName: string;
   hasVictim?: boolean;
+  ambulanceUsed?: boolean | null;
   analysis: 'alta' | 'media' | 'baixa';
   description: string;
   ageGroup: string;
@@ -140,6 +141,7 @@ export function OccurrenceReport({ onEdit, initialScrollPosition }: OccurrenceRe
   const [filterLocation, setFilterLocation] = useState<string[]>([]);
   const [filterName, setFilterName] = useState<string>('');
   const [filterVictim, setFilterVictim] = useState<string>('all');
+  const [filterAmbulance, setFilterAmbulance] = useState<string>('all');
   const [filterAnalysis, setFilterAnalysis] = useState<string[]>([]);
   const [filterAgeGroup, setFilterAgeGroup] = useState<string[]>([]);
   
@@ -270,7 +272,7 @@ export function OccurrenceReport({ onEdit, initialScrollPosition }: OccurrenceRe
   }, [selectedOccurrence, isLoading]);
 
   const filteredOccurrences = useMemo(() => {
-    if (profile && profile !== 'admin' && ![filterYear, filterMonths, filterType, filterLocation, filterAnalysis, filterAgeGroup].some(filter => filter.length > 0) && !filterName && filterVictim === 'all') return [];
+    if (profile && profile !== 'admin' && ![filterYear, filterMonths, filterType, filterLocation, filterAnalysis, filterAgeGroup].some(filter => filter.length > 0) && !filterName && filterVictim === 'all' && filterAmbulance === 'all') return [];
     return occurrences.filter(occ => {
       const occDate = occ.occurrenceDate;
       if (!occDate || !isClient) return false;
@@ -283,10 +285,12 @@ export function OccurrenceReport({ onEdit, initialScrollPosition }: OccurrenceRe
       const nameMatch = !filterName || occ.involvedPersonName?.toLowerCase().includes(filterName.toLowerCase());
       const ageGroupMatch = filterAgeGroup.length === 0 || filterAgeGroup.includes(occ.ageGroup);
       const victimMatch = filterVictim === 'all' || (filterVictim === 'without' ? occ.hasVictim === false : occ.hasVictim !== false);
+      const ambulanceMatch = filterAmbulance === 'all'
+        || (filterAmbulance === 'with' ? occ.ambulanceUsed === true : occ.ambulanceUsed === false);
 
-      return yearMatch && monthMatch && typeMatch && locationMatch && analysisMatch && nameMatch && ageGroupMatch && victimMatch;
+      return yearMatch && monthMatch && typeMatch && locationMatch && analysisMatch && nameMatch && ageGroupMatch && victimMatch && ambulanceMatch;
     });
-  }, [occurrences, filterYear, filterMonths, filterType, filterLocation, filterName, filterVictim, filterAnalysis, filterAgeGroup, isClient, profile]);
+  }, [occurrences, filterYear, filterMonths, filterType, filterLocation, filterName, filterVictim, filterAmbulance, filterAnalysis, filterAgeGroup, isClient, profile]);
 
   const clearFilters = () => {
     setFilterYear([]);
@@ -295,6 +299,7 @@ export function OccurrenceReport({ onEdit, initialScrollPosition }: OccurrenceRe
     setFilterLocation([]);
     setFilterName('');
     setFilterVictim('all');
+    setFilterAmbulance('all');
     setFilterAnalysis([]);
     setFilterAgeGroup([]);
   }
@@ -454,6 +459,20 @@ export function OccurrenceReport({ onEdit, initialScrollPosition }: OccurrenceRe
                 </Select>
             </div>
 
+            <div className="space-y-2">
+                <Label>Filtrar por Ambulância</Label>
+                <Select value={filterAmbulance} onValueChange={setFilterAmbulance}>
+                    <SelectTrigger>
+                        <SelectValue placeholder="Todas" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="all">Todas</SelectItem>
+                        <SelectItem value="with">Com ambulância</SelectItem>
+                        <SelectItem value="without">Sem ambulância</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+
             <div className="space-y-2 lg:col-span-2">
                 <Label>Filtrar por Nome</Label>
                 <Input
@@ -490,6 +509,7 @@ export function OccurrenceReport({ onEdit, initialScrollPosition }: OccurrenceRe
                     <TableHead>Local</TableHead>
                     <TableHead>Tipo</TableHead>
                     <TableHead>Envolvido</TableHead>
+                    <TableHead>Ambulância</TableHead>
                     <TableHead>Análise</TableHead>
                     <TableHead className="text-right">Ações</TableHead>
                   </TableRow>
@@ -504,6 +524,15 @@ export function OccurrenceReport({ onEdit, initialScrollPosition }: OccurrenceRe
                         <TableCell>{occ.occurrenceLocation}</TableCell>
                         <TableCell>{occ.occurrenceType}</TableCell>
                         <TableCell>{occ.hasVictim === false ? 'Sem vítima' : occ.involvedPersonName}</TableCell>
+                        <TableCell>
+                          {occ.hasVictim === false
+                            ? 'Não se aplica'
+                            : occ.ambulanceUsed === true
+                              ? 'Com ambulância'
+                              : occ.ambulanceUsed === false
+                                ? 'Sem ambulância'
+                                : 'Não informado'}
+                        </TableCell>
                         <TableCell>
                           {occ.analysis && analysisMapping[occ.analysis] ? (
                               <Badge className={cn(analysisMapping[occ.analysis].className)}>
@@ -656,6 +685,16 @@ export function OccurrenceReport({ onEdit, initialScrollPosition }: OccurrenceRe
                         <div>
                           <Label className="text-muted-foreground">Cidade/Estado</Label>
                           <p>{selectedOccurrence.city || 'Não informado'} / {selectedOccurrence.state || 'N/A'}</p>
+                        </div>
+                        <div>
+                          <Label className="text-muted-foreground">Ambulância</Label>
+                          <p>
+                            {selectedOccurrence.ambulanceUsed === true
+                              ? 'Com ambulância'
+                              : selectedOccurrence.ambulanceUsed === false
+                                ? 'Sem ambulância'
+                                : 'Não informado'}
+                          </p>
                         </div>
                     </div>
                     )}
