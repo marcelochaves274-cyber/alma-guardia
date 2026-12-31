@@ -17,7 +17,7 @@ import { ptBR } from 'date-fns/locale';
 import { Skeleton } from './ui/skeleton';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { Pencil, Trash2, Loader2, Eye } from 'lucide-react';
+import { Pencil, Trash2, Loader2, Eye, FileDown } from 'lucide-react';
 import {
   Table,
   TableBody,
@@ -304,6 +304,122 @@ export function OccurrenceReport({ onEdit, initialScrollPosition }: OccurrenceRe
     setFilterAgeGroup([]);
   }
 
+  const handleExportToWord = () => {
+    if (filteredOccurrences.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nenhum dado para exportar',
+        description: 'A lista filtrada está vazia.',
+      });
+      return;
+    }
+
+    const escapeHtml = (value: string) => value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+    const groupedByType = new Map<string, Occurrence[]>();
+    filteredOccurrences.forEach(occurrence => {
+      const type = occurrence.occurrenceType || 'Sem Tipo';
+      const group = groupedByType.get(type) || [];
+      group.push(occurrence);
+      groupedByType.set(type, group);
+    });
+
+    const groupsHtml = Array.from(groupedByType.entries()).map(([type, groupOccurrences]) => {
+      const rowsHtml = groupOccurrences.map((occurrence, index) => {
+        const occurrenceDate = occurrence.occurrenceDate;
+        const year = occurrenceDate ? format(occurrenceDate, 'yyyy') : 'Não informado';
+        const month = occurrenceDate
+          ? monthOptions[occurrenceDate.getMonth()]?.label || 'Não informado'
+          : 'Não informado';
+        const ambulance = occurrence.hasVictim === false
+          ? 'Não se aplica'
+          : occurrence.ambulanceUsed === true
+            ? 'Com ambulância'
+            : occurrence.ambulanceUsed === false
+              ? 'Sem ambulância'
+              : 'Não informado';
+        const ageGroup = occurrence.hasVictim === false
+          ? 'Não se aplica'
+          : ageGroupOptions.find(option => option.value === occurrence.ageGroup)?.label
+            || occurrence.ageGroup
+            || 'Não informado';
+        const backgroundColor = index % 2 === 0 ? '#FFFFFF' : '#F3F6F4';
+        const cellStyle = `background-color: ${backgroundColor}; border: 1px solid #D0D7DE; padding: 7px 8px; vertical-align: middle;`;
+
+        return `
+          <tr>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(occurrence.occurrenceType || 'Sem Tipo')}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(occurrence.occurrenceLocation || 'Não informado')}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(year)}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(month)}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(ambulance)}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(ageGroup)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      const occurrenceNoun = groupOccurrences.length === 1 ? 'ocorrência' : 'ocorrências';
+      const headerStyle = 'background-color: #1B4332; color: #FFFFFF; font-weight: bold; text-align: left; padding: 8px; border: 1px solid #D0D7DE; vertical-align: middle;';
+
+      return `
+        <table border="1" bordercolor="#D0D7DE" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 18px 0; border-collapse: collapse; table-layout: fixed; font-family: Arial, sans-serif; font-size: 11px; page-break-inside: avoid;">
+          <thead>
+            <tr>
+              <td colspan="6" style="border: 0; padding: 0 0 3px 0; color: #1B4332; font-family: Arial, sans-serif; font-size: 17px; font-weight: bold; line-height: 18px; mso-margin-top-alt: 0; mso-margin-bottom-alt: 0;">${escapeHtml(type)} (${groupOccurrences.length} ${occurrenceNoun})</td>
+            </tr>
+            <tr>
+              <th width="17%" bgcolor="#1B4332" style="width: 17%; ${headerStyle}">Tipo</th>
+              <th width="18%" bgcolor="#1B4332" style="width: 18%; ${headerStyle}">Local</th>
+              <th width="11%" bgcolor="#1B4332" style="width: 11%; ${headerStyle}">Ano</th>
+              <th width="15%" bgcolor="#1B4332" style="width: 15%; ${headerStyle}">Mês</th>
+              <th width="20%" bgcolor="#1B4332" style="width: 20%; ${headerStyle}">Ambulância</th>
+              <th width="19%" bgcolor="#1B4332" style="width: 19%; ${headerStyle}">Faixa Etária</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+    }).join('');
+
+    const exportedAt = format(new Date(), 'dd/MM/yyyy, HH:mm:ss', { locale: ptBR });
+    const occurrenceNoun = filteredOccurrences.length === 1 ? 'ocorrência' : 'ocorrências';
+    const html = `
+      <!DOCTYPE html>
+      <html lang="pt-BR">
+      <head>
+        <meta charset="UTF-8">
+        <title>Relatório de Ocorrências</title>
+      </head>
+      <body style="margin: 12mm; color: #1F2933; font-family: Arial, sans-serif;">
+        <div style="margin: 0 0 18px; color: #1B4332; font-family: Arial, sans-serif; font-size: 14px; font-weight: bold;">ALMA Guardia</div>
+        <h1 style="margin: 0 0 6px; color: #1B4332; font-family: Arial, sans-serif; font-size: 24px; font-weight: bold;">Relatório de Ocorrências</h1>
+        <p style="margin: 0 0 18px; color: #52615A; font-family: Arial, sans-serif; font-size: 12px;">Exportado em: ${escapeHtml(exportedAt)}</p>
+        <table border="0" cellpadding="12" cellspacing="0" width="100%" bgcolor="#E8F0EC" style="margin: 0 0 24px; border-left: 4px solid #1B4332; background-color: #E8F0EC;">
+          <tbody>
+            <tr>
+              <td bgcolor="#E8F0EC" style="border-left: 4px solid #1B4332; background-color: #E8F0EC; color: #1B4332; font-family: Arial, sans-serif; font-size: 14px; font-weight: bold;">Total de ocorrências na lista: ${filteredOccurrences.length} ${occurrenceNoun}</td>
+            </tr>
+          </tbody>
+        </table>
+        ${groupsHtml}
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([html], { type: 'application/msword' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'relatorio_ocorrencias.doc';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const handleDelete = async (occurrenceId: string) => {
     if (!firestore || !user) {
       toast({ variant: 'destructive', title: 'Erro', description: 'Usuário não autenticado.'});
@@ -493,10 +609,18 @@ export function OccurrenceReport({ onEdit, initialScrollPosition }: OccurrenceRe
       <Dialog onOpenChange={(isOpen) => !isOpen && setSelectedOccurrence(null)}>
         <Card>
           <CardHeader>
-            <CardTitle>Resultados</CardTitle>
-            <CardDescription>
-              Foram encontradas {filteredOccurrences.length} ocorrências.
-            </CardDescription>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <CardTitle>Resultados</CardTitle>
+                <CardDescription>
+                  Foram encontradas {filteredOccurrences.length} ocorrências.
+                </CardDescription>
+              </div>
+              <Button onClick={handleExportToWord} disabled={isLoading || filteredOccurrences.length === 0}>
+                <FileDown className="mr-2 h-4 w-4" />
+                Exportar
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="p-0 md:p-6 md:pt-0">
             {/* Adicionado wrapper para scroll horizontal em telas pequenas */}

@@ -24,7 +24,7 @@ import { ptBR } from 'date-fns/locale';
 import { Skeleton } from './ui/skeleton';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { Pencil, Trash2, Loader2, Eye } from 'lucide-react';
+import { Pencil, Trash2, Loader2, Eye, FileDown } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -318,6 +318,120 @@ export function TreatmentReport({ onEdit, preFilter, initialScrollPosition }: Tr
     setFilterSituation([]);
   }
 
+  const handleExportToWord = () => {
+    if (filteredTreatments.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nenhum dado para exportar',
+        description: 'A lista filtrada está vazia.',
+      });
+      return;
+    }
+
+    const escapeHtml = (value: string) => value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+    const groupedByType = new Map<string, Treatment[]>();
+    filteredTreatments.forEach(treatment => {
+      const type = treatment.treatmentType || 'Sem Tipo';
+      const group = groupedByType.get(type) || [];
+      group.push(treatment);
+      groupedByType.set(type, group);
+    });
+
+    const groupsHtml = Array.from(groupedByType.entries()).map(([type, groupTreatments]) => {
+      const rowsHtml = groupTreatments.map((treatment, index) => {
+        const treatmentDate = treatment.treatmentDate;
+        const year = treatmentDate ? format(treatmentDate, 'yyyy') : 'Não informado';
+        const month = treatmentDate
+          ? monthOptions[treatmentDate.getMonth()]?.label || 'Não informado'
+          : 'Não informado';
+        const riskLevel = getRiskLevelProperties(treatment.riskLevel).label;
+        let situation = getSituationProperties(treatment.situation).label;
+
+        if (treatment.situation === 'pendente') {
+          const completionDate = treatment.completionDate?.toDate();
+          const isOverdue = !!(clientToday && completionDate
+            && isBefore(startOfDay(completionDate), clientToday));
+          situation = isOverdue ? 'Atrasado' : 'Pendente';
+        }
+
+        const backgroundColor = index % 2 === 0 ? '#FFFFFF' : '#F3F6F4';
+        const cellStyle = `background-color: ${backgroundColor}; border: 1px solid #D0D7DE; padding: 7px 8px; vertical-align: middle;`;
+
+        return `
+          <tr>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(treatment.treatmentType || 'Sem Tipo')}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(treatment.treatmentLocation || 'Não informado')}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(year)}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(month)}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(riskLevel)}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(situation)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      const treatmentNoun = groupTreatments.length === 1 ? 'tratamento' : 'tratamentos';
+      const headerStyle = 'background-color: #1B4332; color: #FFFFFF; font-weight: bold; text-align: left; padding: 8px; border: 1px solid #D0D7DE; vertical-align: middle;';
+
+      return `
+        <table border="1" bordercolor="#D0D7DE" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 18px 0; border-collapse: collapse; table-layout: fixed; font-family: Arial, sans-serif; font-size: 11px; page-break-inside: avoid;">
+          <thead>
+            <tr>
+              <td colspan="6" style="border: 0; padding: 0 0 3px 0; color: #1B4332; font-family: Arial, sans-serif; font-size: 17px; font-weight: bold; line-height: 18px; mso-margin-top-alt: 0; mso-margin-bottom-alt: 0;">${escapeHtml(type)} (${groupTreatments.length} ${treatmentNoun})</td>
+            </tr>
+            <tr>
+              <th width="17%" bgcolor="#1B4332" style="width: 17%; ${headerStyle}">Tipo</th>
+              <th width="18%" bgcolor="#1B4332" style="width: 18%; ${headerStyle}">Local</th>
+              <th width="11%" bgcolor="#1B4332" style="width: 11%; ${headerStyle}">Ano</th>
+              <th width="15%" bgcolor="#1B4332" style="width: 15%; ${headerStyle}">Mês</th>
+              <th width="19%" bgcolor="#1B4332" style="width: 19%; ${headerStyle}">Nível de Risco</th>
+              <th width="20%" bgcolor="#1B4332" style="width: 20%; ${headerStyle}">Situação</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+    }).join('');
+
+    const exportedAt = format(new Date(), 'dd/MM/yyyy, HH:mm:ss', { locale: ptBR });
+    const treatmentNoun = filteredTreatments.length === 1 ? 'tratamento' : 'tratamentos';
+    const html = `
+      <!DOCTYPE html>
+      <html lang="pt-BR">
+      <head>
+        <meta charset="UTF-8">
+        <title>Relatório de Tratamentos de Risco</title>
+      </head>
+      <body style="margin: 12mm; color: #1F2933; font-family: Arial, sans-serif;">
+        <div style="margin: 0 0 18px; color: #1B4332; font-family: Arial, sans-serif; font-size: 14px; font-weight: bold;">ALMA Guardia</div>
+        <h1 style="margin: 0 0 6px; color: #1B4332; font-family: Arial, sans-serif; font-size: 24px; font-weight: bold;">Relatório de Tratamentos de Risco</h1>
+        <p style="margin: 0 0 18px; color: #52615A; font-family: Arial, sans-serif; font-size: 12px;">Exportado em: ${escapeHtml(exportedAt)}</p>
+        <table border="0" cellpadding="12" cellspacing="0" width="100%" bgcolor="#E8F0EC" style="margin: 0 0 24px; border-left: 4px solid #1B4332; background-color: #E8F0EC;">
+          <tbody>
+            <tr>
+              <td bgcolor="#E8F0EC" style="border-left: 4px solid #1B4332; background-color: #E8F0EC; color: #1B4332; font-family: Arial, sans-serif; font-size: 14px; font-weight: bold;">Total de tratamentos na lista: ${filteredTreatments.length} ${treatmentNoun}</td>
+            </tr>
+          </tbody>
+        </table>
+        ${groupsHtml}
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([html], { type: 'application/msword' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'relatorio_tratamentos.doc';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const handleDelete = async (treatmentId: string) => {
     if (!firestore || !user) {
       toast({ variant: 'destructive', title: 'Erro', description: 'Usuário não autenticado.'});
@@ -464,10 +578,18 @@ export function TreatmentReport({ onEdit, preFilter, initialScrollPosition }: Tr
 
         <Card>
           <CardHeader>
-            <CardTitle>Resultados</CardTitle>
-            <CardDescription>
-              Foram encontrados {filteredTreatments.length} tratamentos.
-            </CardDescription>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <CardTitle>Resultados</CardTitle>
+                <CardDescription>
+                  Foram encontrados {filteredTreatments.length} tratamentos.
+                </CardDescription>
+              </div>
+              <Button onClick={handleExportToWord} disabled={isLoading || filteredTreatments.length === 0}>
+                <FileDown className="mr-2 h-4 w-4" />
+                Exportar
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="p-0 md:p-6 md:pt-0">
             <div ref={scrollContainerRef} className="max-h-[65vh] overflow-y-auto md:max-h-none overflow-x-auto w-full border-t md:border-none">

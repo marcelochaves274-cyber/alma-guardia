@@ -509,64 +509,91 @@ export function EquipmentReport({ onEdit, preFilter, initialScrollPosition }: Eq
       return;
     }
 
-    const groupedByType = filteredEquipments.reduce((acc, eq) => {
-      const type = eq.equipmentType || 'Sem Tipo';
-      if (!acc[type]) {
-        acc[type] = [];
-      }
-      acc[type].push(eq);
-      return acc;
-    }, {} as Record<string, Equipment[]>);
+    const escapeHtml = (value: string) => value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
 
-    const equipmentsHtml = Object.entries(groupedByType).map(([type, equipments]) => {
-      const itemsHtml = equipments.map(eq => {
-          return `
-            <div style="border-bottom: 1px solid #eee; padding: 10px 0; margin-bottom: 10px; font-family: Arial, sans-serif; font-size: 14px; page-break-inside: avoid;">
-                <table style="width: 100%; border-collapse: collapse;">
-                    <tbody>
-                        <tr>
-                            <td style="padding: 4px; width: 25%;"><strong>Marca:</strong> ${eq.brand || 'N/A'}</td>
-                            <td style="padding: 4px; width: 25%;"><strong>Modelo:</strong> ${eq.model || 'N/A'}</td>
-                            <td style="padding: 4px; width: 25%;"><strong>Nº de Série:</strong> ${eq.lotCaUiaa || 'N/A'}</td>
-                            <td style="padding: 4px; width: 25%;"><strong>Status:</strong> ${statusMapping[eq.status]?.label || 'N/A'}</td>
-                        </tr>
-                        <tr>
-                            <td colspan="4" style="padding: 4px;"><strong>Detalhe Local:</strong> ${eq.storageDetails || 'N/A'}</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-          `;
+    const groupedByType = new Map<string, Equipment[]>();
+    filteredEquipments.forEach(equipment => {
+      const type = equipment.equipmentType || 'Sem Tipo';
+      const group = groupedByType.get(type) || [];
+      group.push(equipment);
+      groupedByType.set(type, group);
+    });
+
+    const groupsHtml = Array.from(groupedByType.entries()).map(([type, groupEquipments]) => {
+      const rowsHtml = groupEquipments.map((equipment, index) => {
+        const status = statusMapping[equipment.status]?.label || 'Não informado';
+        const storedLocation = equipment.storageLocation || 'Não informado';
+        const nextInspection = equipment.nextInspectionDate
+          ? format(equipment.nextInspectionDate.toDate(), 'dd/MM/yyyy', { locale: ptBR })
+          : 'Não informada';
+        const backgroundColor = index % 2 === 0 ? '#FFFFFF' : '#F3F6F4';
+        const cellStyle = `background-color: ${backgroundColor}; border: 1px solid #D0D7DE; padding: 7px 8px; vertical-align: middle;`;
+        const statusHtml = equipment.status === 'operacional'
+          ? `<strong style="color: #15803D; font-weight: bold;">${escapeHtml(status)}</strong>`
+          : escapeHtml(status);
+
+        return `
+          <tr>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(equipment.equipmentType || 'Sem Tipo')}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(equipment.brand || 'Sem Inf.')}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(equipment.model || 'Não informado')}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(storedLocation)}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${statusHtml}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(nextInspection)}</td>
+          </tr>
+        `;
       }).join('');
 
+      const equipmentNoun = groupEquipments.length === 1 ? 'equipamento' : 'equipamentos';
+      const headerStyle = 'background-color: #1B4332; color: #FFFFFF; font-weight: bold; text-align: left; padding: 8px; border: 1px solid #D0D7DE; vertical-align: middle;';
+
       return `
-        <div style="margin-bottom: 25px; page-break-before: auto; page-break-inside: avoid;">
-            <h2 style="font-size: 18px; border-bottom: 2px solid #ccc; padding-bottom: 5px; margin-bottom: 10px; color: #333;">
-                ${type}
-            </h2>
-            ${itemsHtml}
-        </div>
+          <table border="1" bordercolor="#D0D7DE" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 18px 0; border-collapse: collapse; table-layout: fixed; font-family: Arial, sans-serif; font-size: 11px; page-break-inside: avoid;">
+            <thead>
+              <tr>
+                <td colspan="6" style="border: 0; padding: 0 0 3px 0; color: #1B4332; font-family: Arial, sans-serif; font-size: 17px; font-weight: bold; line-height: 18px; mso-margin-top-alt: 0; mso-margin-bottom-alt: 0;">${escapeHtml(type)} (${groupEquipments.length} ${equipmentNoun})</td>
+              </tr>
+              <tr>
+                <th width="15%" bgcolor="#1B4332" style="width: 15%; ${headerStyle}">Tipo</th>
+                <th width="10%" bgcolor="#1B4332" style="width: 10%; ${headerStyle}">Marca</th>
+                <th width="15%" bgcolor="#1B4332" style="width: 15%; ${headerStyle}">Modelo</th>
+                <th width="20%" bgcolor="#1B4332" style="width: 20%; ${headerStyle}">Local Armazenado</th>
+                <th width="22%" bgcolor="#1B4332" style="width: 22%; ${headerStyle}">Status do Equipamento</th>
+                <th width="18%" bgcolor="#1B4332" style="width: 18%; ${headerStyle}">Próxima Inspeção</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
       `;
     }).join('');
 
+    const exportedAt = format(new Date(), 'dd/MM/yyyy, HH:mm:ss', { locale: ptBR });
+    const equipmentNoun = filteredEquipments.length === 1 ? 'equipamento' : 'equipamentos';
+
     const html = `
       <!DOCTYPE html>
-      <html>
+      <html lang="pt-BR">
       <head>
         <meta charset="UTF-8">
         <title>Relatório de Equipamentos</title>
-        <style>
-            body { font-family: Arial, sans-serif; }
-            h1 { font-size: 24px; color: #333; }
-            p { font-size: 12px; color: #666; }
-        </style>
       </head>
-      <body>
-        <h1>Relatório de Equipamentos</h1>
-        <p>Exportado em: ${new Date().toLocaleString('pt-BR')}</p>
-        <p>Total de equipamentos na lista: ${filteredEquipments.length}</p>
-        <br/>
-        ${equipmentsHtml}
+      <body style="margin: 12mm; color: #1F2933; font-family: Arial, sans-serif;">
+        <div style="margin: 0 0 18px; color: #1B4332; font-family: Arial, sans-serif; font-size: 14px; font-weight: bold;">ALMA Guardia</div>
+        <h1 style="margin: 0 0 6px; color: #1B4332; font-family: Arial, sans-serif; font-size: 24px; font-weight: bold;">Relatório de Equipamentos</h1>
+        <p style="margin: 0 0 18px; color: #52615A; font-family: Arial, sans-serif; font-size: 12px;">Exportado em: ${escapeHtml(exportedAt)}</p>
+        <table border="0" cellpadding="12" cellspacing="0" width="100%" bgcolor="#E8F0EC" style="margin: 0 0 24px; border-left: 4px solid #1B4332; background-color: #E8F0EC;">
+          <tbody>
+            <tr>
+              <td bgcolor="#E8F0EC" style="border-left: 4px solid #1B4332; background-color: #E8F0EC; color: #1B4332; font-family: Arial, sans-serif; font-size: 14px; font-weight: bold;">Total de equipamentos na lista: ${filteredEquipments.length} ${equipmentNoun}</td>
+            </tr>
+          </tbody>
+        </table>
+        ${groupsHtml}
       </body>
       </html>
     `;
