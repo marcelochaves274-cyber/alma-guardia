@@ -24,7 +24,7 @@ import { ptBR } from 'date-fns/locale';
 import { Skeleton } from './ui/skeleton';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { Pencil, Trash2, Loader2, Eye, MapPin } from 'lucide-react';
+import { Pencil, Trash2, Loader2, Eye, MapPin, FileDown } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -284,6 +284,111 @@ export function FaunaFloraGeoReport({ onEdit, initialScrollPosition }: FaunaFlor
     setFilterAnalysis([]);
   }
 
+  const handleExportToWord = () => {
+    if (filteredRecords.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nenhum dado para exportar',
+        description: 'A lista filtrada está vazia.',
+      });
+      return;
+    }
+
+    const escapeHtml = (value: string) => value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+    const groupedByType = new Map<string, FaunaFloraGeoRecord[]>();
+    filteredRecords.forEach(record => {
+      const type = record.speciesType || 'Sem Tipo';
+      const group = groupedByType.get(type) || [];
+      group.push(record);
+      groupedByType.set(type, group);
+    });
+
+    const groupsHtml = Array.from(groupedByType.entries()).map(([type, groupRecords]) => {
+      const rowsHtml = groupRecords.map((record, index) => {
+        const recordDate = record.date;
+        const year = recordDate ? format(recordDate, 'yyyy') : 'Não informado';
+        const month = recordDate
+          ? monthOptions[recordDate.getMonth()]?.label || 'Não informado'
+          : 'Não informado';
+        const analysis = record.analysis && analysisMapping[record.analysis]
+          ? analysisMapping[record.analysis].label
+          : 'Não informado';
+        const backgroundColor = index % 2 === 0 ? '#FFFFFF' : '#F3F6F4';
+        const cellStyle = `background-color: ${backgroundColor}; border: 1px solid #D0D7DE; padding: 7px 8px; vertical-align: middle;`;
+
+        return `
+          <tr>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(record.speciesType || 'Sem Tipo')}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(record.locationName || 'Não informado')}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(year)}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(month)}</td>
+            <td bgcolor="${backgroundColor}" style="${cellStyle}">${escapeHtml(analysis)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      const recordNoun = groupRecords.length === 1 ? 'registro' : 'registros';
+      const headerStyle = 'background-color: #1B4332; color: #FFFFFF; font-weight: bold; text-align: left; padding: 8px; border: 1px solid #D0D7DE; vertical-align: middle;';
+
+      return `
+        <table border="1" bordercolor="#D0D7DE" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 18px 0; border-collapse: collapse; table-layout: fixed; font-family: Arial, sans-serif; font-size: 11px; page-break-inside: avoid;">
+          <thead>
+            <tr>
+              <td colspan="5" style="border: 0; padding: 0 0 3px 0; color: #1B4332; font-family: Arial, sans-serif; font-size: 17px; font-weight: bold; line-height: 18px; mso-margin-top-alt: 0; mso-margin-bottom-alt: 0;">${escapeHtml(type)} (${groupRecords.length} ${recordNoun})</td>
+            </tr>
+            <tr>
+              <th width="22%" bgcolor="#1B4332" style="width: 22%; ${headerStyle}">Tipo</th>
+              <th width="24%" bgcolor="#1B4332" style="width: 24%; ${headerStyle}">Local</th>
+              <th width="12%" bgcolor="#1B4332" style="width: 12%; ${headerStyle}">Ano</th>
+              <th width="16%" bgcolor="#1B4332" style="width: 16%; ${headerStyle}">Mês</th>
+              <th width="26%" bgcolor="#1B4332" style="width: 26%; ${headerStyle}">Análise</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+    }).join('');
+
+    const exportedAt = format(new Date(), 'dd/MM/yyyy, HH:mm:ss', { locale: ptBR });
+    const recordNoun = filteredRecords.length === 1 ? 'registro' : 'registros';
+    const html = `
+      <!DOCTYPE html>
+      <html lang="pt-BR">
+      <head>
+        <meta charset="UTF-8">
+        <title>Relatório de Fauna, Flora & Geo</title>
+      </head>
+      <body style="margin: 12mm; color: #1F2933; font-family: Arial, sans-serif;">
+        <div style="margin: 0 0 18px; color: #1B4332; font-family: Arial, sans-serif; font-size: 14px; font-weight: bold;">ALMA Guardia</div>
+        <h1 style="margin: 0 0 6px; color: #1B4332; font-family: Arial, sans-serif; font-size: 24px; font-weight: bold;">Relatório de Fauna, Flora &amp; Geo</h1>
+        <p style="margin: 0 0 18px; color: #52615A; font-family: Arial, sans-serif; font-size: 12px;">Exportado em: ${escapeHtml(exportedAt)}</p>
+        <table border="0" cellpadding="12" cellspacing="0" width="100%" bgcolor="#E8F0EC" style="margin: 0 0 24px; border-left: 4px solid #1B4332; background-color: #E8F0EC;">
+          <tbody>
+            <tr>
+              <td bgcolor="#E8F0EC" style="border-left: 4px solid #1B4332; background-color: #E8F0EC; color: #1B4332; font-family: Arial, sans-serif; font-size: 14px; font-weight: bold;">Total de registros na lista: ${filteredRecords.length} ${recordNoun}</td>
+            </tr>
+          </tbody>
+        </table>
+        ${groupsHtml}
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([html], { type: 'application/msword' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'relatorio_fauna_flora_geo.doc';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const handleDelete = async (recordId: string) => {
     if (!firestore || !user) {
       toast({ variant: 'destructive', title: 'Erro', description: 'Usuário não autenticado.'});
@@ -414,10 +519,18 @@ export function FaunaFloraGeoReport({ onEdit, initialScrollPosition }: FaunaFlor
       </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Resultados</CardTitle>
-            <CardDescription>
-              Foram encontrados {filteredRecords.length} registros.
-            </CardDescription>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <CardTitle>Resultados</CardTitle>
+                <CardDescription>
+                  Foram encontrados {filteredRecords.length} registros.
+                </CardDescription>
+              </div>
+              <Button onClick={handleExportToWord} disabled={isLoading || filteredRecords.length === 0}>
+                <FileDown className="mr-2 h-4 w-4" />
+                Exportar
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="p-0 md:p-6 md:pt-0">
             <div ref={scrollContainerRef} className="max-h-[65vh] overflow-y-auto md:max-h-none overflow-x-auto">
