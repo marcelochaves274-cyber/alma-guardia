@@ -25,12 +25,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { cn, formatValidity } from '@/lib/utils';
-import { Calendar as CalendarIcon, Loader2, AlertTriangle, Upload } from 'lucide-react';
+import { Calendar as CalendarIcon, Loader2, AlertTriangle, Upload, Download } from 'lucide-react';
 import { format, addYears, addMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useFirestore, useUser } from '@/firebase';
-import { doc, getDoc, addDoc, updateDoc, collection, serverTimestamp, Timestamp, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, updateDoc, collection, serverTimestamp, Timestamp, writeBatch } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { HelpTooltip } from './ui/help-tooltip';
 import { Textarea } from './ui/textarea';
@@ -98,6 +109,12 @@ export function RegisterEquipment({ equipmentToEdit, setPage }: RegisterEquipmen
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [shouldDuplicate, setShouldDuplicate] = useState(false);
+  const [quantity, setQuantity] = useState('');
+  const [isSerialConfirmed, setIsSerialConfirmed] = useState(false);
+  const [isQuantityConfirmed, setIsQuantityConfirmed] = useState(false);
+  const [bulkDialogStep, setBulkDialogStep] = useState<'serial' | 'quantity'>('serial');
+  const [isBulkConfirmationOpen, setIsBulkConfirmationOpen] = useState(false);
   const importFileInputRef = useRef<HTMLInputElement>(null);
   
   const firestore = useFirestore();
@@ -205,7 +222,7 @@ export function RegisterEquipment({ equipmentToEdit, setPage }: RegisterEquipmen
           if (!rows.length) throw new Error('empty');
 
           const collectionRef = collection(firestore, 'sgs_genius', user.uid, 'equipments');
-          const validRows = rows.filter(row => row.length >= 16 && row[0] && row[1]);
+          const validRows = rows.filter(row => row.length >= 15 && row[0] && row[1]);
           for (let index = 0; index < validRows.length; index += 500) {
             const batchRows = validRows.slice(index, index + 500);
             const batch = writeBatch(firestore);
@@ -248,7 +265,7 @@ export function RegisterEquipment({ equipmentToEdit, setPage }: RegisterEquipmen
           });
         } catch (error) {
           console.error('Error importing equipment:', error);
-          toast({ variant: 'destructive', title: 'Erro na importação', description: 'Confira se o arquivo CSV contém as 16 colunas na ordem informada.' });
+          toast({ variant: 'destructive', title: 'Erro na importação', description: 'Confira se o CSV contém os 15 campos obrigatórios na ordem informada. O histórico é opcional.' });
         } finally {
           setIsImporting(false);
           if (importFileInputRef.current) importFileInputRef.current.value = '';
@@ -259,6 +276,37 @@ export function RegisterEquipment({ equipmentToEdit, setPage }: RegisterEquipmen
         toast({ variant: 'destructive', title: 'Erro na leitura', description: 'Não foi possível ler o arquivo CSV.' });
       },
     });
+  };
+
+  const handleDownloadCsvTemplate = () => {
+    const headers = [
+      'Tipo de Equipamento',
+      'Marca',
+      'Modelo',
+      'Nº de Série',
+      'Data de Fabricação',
+      'Data da Compra',
+      'Data 1º Utilização',
+      'Nota Fiscal',
+      'Local da Compra',
+      'Tempo de Validade',
+      'Local de Armazenamento',
+      'Detalhar Local',
+      'Status do Equipamento',
+      'Data última inspeção',
+      'Data próxima inspeção',
+      'Histórico do Equipamento',
+    ];
+    const csv = `\uFEFF${headers.join(';')}\r\n`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'modelo_importacao_equipamentos.csv';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
 
@@ -282,6 +330,10 @@ export function RegisterEquipment({ equipmentToEdit, setPage }: RegisterEquipmen
     setDiscardReason('');
     setHistory('');
     setObservations('');
+    setShouldDuplicate(false);
+    setQuantity('');
+    setIsSerialConfirmed(false);
+    setIsQuantityConfirmed(false);
   }, []);
 
   useEffect(() => {
@@ -340,8 +392,7 @@ export function RegisterEquipment({ equipmentToEdit, setPage }: RegisterEquipmen
     fetchSelectOptions('locations', setLocations, setIsLoadingLocations, 'locations');
   }, [getSettingsDocRef]);
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const saveEquipment = async (quantityToCreate: number) => {
     if (!firestore || !user) {
         toast({ variant: 'destructive', title: 'Erro', description: 'Você não está autenticado.' });
         return;
@@ -380,8 +431,14 @@ export function RegisterEquipment({ equipmentToEdit, setPage }: RegisterEquipmen
         setPage('equipment-report');
       } else {
         const collectionRef = collection(firestore, 'sgs_genius', user.uid, 'equipments');
-        await addDoc(collectionRef, { ...equipmentData, createdAt: serverTimestamp() });
-        showSuccessToast('Equipamento registrado com sucesso.');
+        const batch = writeBatch(firestore);
+        for (let index = 0; index < quantityToCreate; index += 1) {
+          batch.set(doc(collectionRef), { ...equipmentData, createdAt: serverTimestamp() });
+        }
+        await batch.commit();
+        showSuccessToast(quantityToCreate === 1
+          ? 'Equipamento registrado com sucesso.'
+          : `${quantityToCreate} equipamentos registrados com sucesso.`);
         resetForm();
       }
     } catch (error) {
@@ -392,16 +449,75 @@ export function RegisterEquipment({ equipmentToEdit, setPage }: RegisterEquipmen
     }
   };
 
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const quantityToCreate = shouldDuplicate ? Number(quantity) : 1;
+    if (!isEditing && shouldDuplicate) {
+      if (!isSerialConfirmed) {
+        setBulkDialogStep('serial');
+        setIsBulkConfirmationOpen(true);
+        return;
+      }
+      if (!Number.isInteger(quantityToCreate) || quantityToCreate < 2 || quantityToCreate > 500) {
+        toast({
+          variant: 'destructive',
+          title: 'Quantidade inválida',
+          description: 'Informe um número inteiro entre 2 e 500.',
+        });
+        setBulkDialogStep('quantity');
+        setIsBulkConfirmationOpen(true);
+        return;
+      }
+      if (!isQuantityConfirmed) {
+        setBulkDialogStep('quantity');
+        setIsBulkConfirmationOpen(true);
+        return;
+      }
+    }
+
+    await saveEquipment(isEditing ? 1 : quantityToCreate);
+  };
+
+  const handleConfirmBulkCreate = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setIsSerialConfirmed(true);
+    setIsQuantityConfirmed(false);
+    setBulkDialogStep('quantity');
+  };
+
+  const handleConfirmQuantity = () => {
+    const quantityToCreate = Number(quantity);
+    if (!Number.isInteger(quantityToCreate) || quantityToCreate < 2 || quantityToCreate > 500) {
+      toast({
+        variant: 'destructive',
+        title: 'Quantidade inválida',
+        description: 'Informe um número inteiro entre 2 e 500.',
+      });
+      return;
+    }
+    setIsQuantityConfirmed(true);
+    setIsBulkConfirmationOpen(false);
+  };
+
+  const handleDeclineBulkCreate = () => {
+    setIsBulkConfirmationOpen(false);
+    setShouldDuplicate(false);
+    setQuantity('');
+    setIsSerialConfirmed(false);
+    setIsQuantityConfirmed(false);
+  };
+
   return (
-    <Card className="w-full">
-      <form onSubmit={handleSubmit}>
-        <CardHeader>
-          <CardTitle>{isEditing ? 'Editar Equipamento' : 'Registrar Equipamento'}</CardTitle>
-          <CardDescription>
-            {isEditing ? 'Altere os dados do equipamento abaixo.' : 'Preencha o formulário abaixo para registrar um novo equipamento.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-8">
+    <>
+      <Card className="w-full">
+        <form onSubmit={handleSubmit}>
+          <CardHeader>
+            <CardTitle>{isEditing ? 'Editar Equipamento' : 'Registrar Equipamento'}</CardTitle>
+            <CardDescription>
+              {isEditing ? 'Altere os dados do equipamento abaixo.' : 'Preencha o formulário abaixo para registrar um novo equipamento.'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-8">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-end">
             <div className="space-y-2">
               <Label htmlFor="equipment-type">Tipo de Equipamento</Label>
@@ -431,7 +547,15 @@ export function RegisterEquipment({ equipmentToEdit, setPage }: RegisterEquipmen
             </div>
             <div className="space-y-2">
               <Label htmlFor="lot-ca-uiaa" className="flex items-center gap-2">Nº de Série <HelpTooltip content="Número de série do equipamento, se aplicável." /></Label>
-              <Input id="lot-ca-uiaa" value={lotCaUiaa} onChange={(e) => setLotCaUiaa(e.target.value)} placeholder="Ex: 123456" />
+              <Input
+                id="lot-ca-uiaa"
+                value={lotCaUiaa}
+                onChange={(e) => {
+                  setLotCaUiaa(e.target.value);
+                  setIsSerialConfirmed(false);
+                }}
+                placeholder="Ex: 123456"
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="manufacturing-date">Data de Fabricação</Label>
@@ -609,34 +733,170 @@ export function RegisterEquipment({ equipmentToEdit, setPage }: RegisterEquipmen
               />
             </div>
 
+          {!isEditing && (
+            <div className="grid grid-cols-1 items-end gap-6 md:grid-cols-3">
+              <div className="space-y-2">
+                <Label>Deseja duplicar este lançamento?</Label>
+                <RadioGroup
+                  className="flex h-10 items-center gap-4"
+                  value={shouldDuplicate ? 'yes' : 'no'}
+                  onValueChange={(value) => {
+                    const duplicate = value === 'yes';
+                    setShouldDuplicate(duplicate);
+                    setIsSerialConfirmed(false);
+                    setIsQuantityConfirmed(false);
+                    if (duplicate) {
+                      setBulkDialogStep('serial');
+                      setIsBulkConfirmationOpen(true);
+                    } else {
+                      setQuantity('');
+                    }
+                  }}
+                  disabled={isSubmitting || isImporting}
+                >
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem value="yes" id="duplicate-equipment-yes" />
+                    <Label htmlFor="duplicate-equipment-yes" className="font-normal">Sim</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem value="no" id="duplicate-equipment-no" />
+                    <Label htmlFor="duplicate-equipment-no" className="font-normal">Não</Label>
+                  </div>
+                </RadioGroup>
+              </div>
+              {shouldDuplicate && isQuantityConfirmed && (
+                <div className="space-y-2">
+                  <Label>Quantidade no lançamento</Label>
+                  <div className="flex h-10 items-center gap-3">
+                    <span className="min-w-8 font-medium">{quantity}</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setIsQuantityConfirmed(false);
+                        setBulkDialogStep('quantity');
+                        setIsBulkConfirmationOpen(true);
+                      }}
+                      disabled={isSubmitting || isImporting}
+                    >
+                      Editar
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap justify-end gap-4 pt-4">
             {isEditing && (
               <Button variant="outline" type="button" onClick={() => setPage('equipment-report')}>
                 Cancelar
               </Button>
             )}
-            {!isEditing && (
-              <>
-                <input ref={importFileInputRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleImport} />
-                <Button type="button" variant="outline" disabled={isSubmitting || isImporting} onClick={() => importFileInputRef.current?.click()}>
-                  {isImporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
-                  {isImporting ? 'Importando...' : 'Importar CSV'}
-                </Button>
-              </>
-            )}
             <Button type="submit" disabled={isSubmitting || isImporting}>
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {isEditing ? 'Salvar Alterações' : 'Salvar Equipamento'}
             </Button>
           </div>
-          {!isEditing && (
-            <p className="text-left text-sm leading-relaxed text-muted-foreground">
-              <strong className="text-foreground">No Excel, salve o arquivo como: CSV UTF-8 (Delimitado por vírgulas) (*.csv).</strong>{' '}
-              O arquivo pode ser importado com ou sem cabeçalho. Use esta sequência de campos: Tipo de Equipamento, Marca, Modelo, Nº de Série, Data de Fabricação, Data da Compra, Data 1º Utilização, Nota Fiscal, Local da Compra, Tempo de Validade, Local Armazenamento, Detalhar Local, Status Equipamento, Data última inspeção, Data próxima inspeção e Histórico do Equipamento. Datas: DD/MM/AAAA ou AAAA-MM-DD. Campos com vírgula ou ponto e vírgula devem ficar entre aspas.
-            </p>
-          )}
         </CardContent>
-      </form>
-    </Card>
+        </form>
+      </Card>
+      {!isEditing && (
+        <Card className="mt-6 w-full">
+          <CardHeader>
+            <CardTitle>Importação de equipamentos por CSV</CardTitle>
+            <CardDescription>
+              Baixe o modelo, preencha uma linha por equipamento no Excel e importe o arquivo CSV preenchido.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <input ref={importFileInputRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleImport} />
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmitting || isImporting}
+                onClick={() => importFileInputRef.current?.click()}
+              >
+                {isImporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                {isImporting ? 'Importando...' : 'Importar arquivo CSV'}
+              </Button>
+              <Button type="button" variant="outline" onClick={handleDownloadCsvTemplate}>
+                <Download className="mr-2 h-4 w-4" />
+                Baixar modelo para Excel (CSV)
+              </Button>
+            </div>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              O modelo já contém o cabeçalho e a ordem exigida pelo importador. O arquivo usa separador ponto e vírgula, compatível com a importação do app. Preencha as datas como DD/MM/AAAA ou AAAA-MM-DD; o campo Histórico do Equipamento é opcional.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+      <AlertDialog open={isBulkConfirmationOpen} onOpenChange={setIsBulkConfirmationOpen}>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] min-w-0 max-w-lg">
+          <AlertDialogHeader className="min-w-0">
+            <AlertDialogTitle className="break-words">
+              {bulkDialogStep === 'serial' ? 'Confirme o número de série' : 'Informe a quantidade'}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="min-w-0 break-words [overflow-wrap:anywhere]">
+              {bulkDialogStep === 'serial'
+                ? 'Verifique se o número de série é igual em todas as unidades. Se for diferente, escolha a opção para cadastrar individualmente.'
+                : 'Quantas unidades com este mesmo número de série deseja registrar?'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {bulkDialogStep === 'quantity' && (
+            <div className="grid min-w-0 gap-2">
+              <Label htmlFor="equipment-quantity-dialog">Quantidade</Label>
+              <Input
+                id="equipment-quantity-dialog"
+                className="w-28"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]{1,3}"
+                maxLength={3}
+                required
+                value={quantity}
+                onChange={(e) => {
+                  setQuantity(e.target.value.replace(/\D/g, '').slice(0, 3));
+                  setIsQuantityConfirmed(false);
+                }}
+                disabled={isSubmitting}
+                autoFocus
+              />
+            </div>
+          )}
+          <AlertDialogFooter className="min-w-0 gap-2 sm:flex-wrap sm:space-x-0">
+            <AlertDialogCancel
+              className="min-w-0 max-w-full whitespace-normal text-center"
+              onClick={handleDeclineBulkCreate}
+              disabled={isSubmitting}
+            >
+              Não, farei os lançamentos individuais
+            </AlertDialogCancel>
+            {bulkDialogStep === 'serial' ? (
+              <AlertDialogAction
+                className="min-w-0 max-w-full whitespace-normal text-center"
+                onClick={handleConfirmBulkCreate}
+                disabled={isSubmitting}
+              >
+                Sim, é o mesmo nº de série
+              </AlertDialogAction>
+            ) : (
+              <AlertDialogAction
+                className="min-w-0 max-w-full whitespace-normal text-center"
+                onClick={(event) => {
+                  event.preventDefault();
+                  handleConfirmQuantity();
+                }}
+                disabled={isSubmitting}
+              >
+                Confirmar quantidade
+              </AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
